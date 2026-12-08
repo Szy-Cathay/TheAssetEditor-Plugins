@@ -33,8 +33,9 @@ jobs:
     - name: Restore AssetEditor
       run: dotnet restore TheAssetEditor/AssetEditor/AssetEditor.csproj
 
+    # Errors only, or AssetEditor's own warnings fill the run's page
     - name: Build
-      run: dotnet build --configuration Release
+      run: dotnet build --configuration Release -clp:ErrorsOnly
 
     - name: Test
       run: dotnet test --configuration Release --no-build
