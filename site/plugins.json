@@ -2,6 +2,26 @@
   "schemaVersion": 1,
   "plugins": [
     {
+      "id": "better-ui",
+      "name": "BetterUI",
+      "author": "Szy-Cathay",
+      "description": "Modern dark and light themes, accent colors, type scaling, and interface density for AssetEditor.",
+      "repo": "https://github.com/Szy-Cathay/TheAssetEditor-Plugin-BetterUI",
+      "repoId": 1488257822,
+      "releases": [
+        {
+          "version": "0.1.1",
+          "assetEditorVersion": "0.79.0",
+          "entryAssembly": "BetterUI.dll",
+          "dependsOn": [],
+          "published": "2026-12-08",
+          "downloadUrl": "https://github.com/Szy-Cathay/TheAssetEditor-Plugin-BetterUI/releases/download/v0.1.1/better-ui-0.1.1.zip",
+          "size": 203382,
+          "sha256": "1dfdc19bce229ce1920ef8533979ad760c5a3073fe377b8a992059d12069bad7"
+        }
+      ]
+    },
+    {
       "id": "hello",
       "name": "Hello Editor",
       "author": "TheAssetEditorGroup",
