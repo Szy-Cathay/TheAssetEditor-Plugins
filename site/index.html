@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AssetEditor plugins</title>
+<style>
+  :root { color-scheme: light dark; --line: light-dark(#d5d8dc, #3c4046); --soft: light-dark(#5a6068, #a3a9b1); --link: light-dark(#0b5cad, #7db8f5); }
+  body { font: 16px/1.5 "Segoe UI", system-ui, sans-serif; max-width: 48rem; margin: 0 auto; padding: 2rem 1rem; background: light-dark(#fff, #1e1f22); color: light-dark(#1d2024, #e4e6e9); }
+  h1 { font-size: 1.75rem; margin: 0 0 .5rem; }
+  h2 { font-size: 1.15rem; margin: 0; }
+  p { margin: .4rem 0; overflow-wrap: anywhere; }
+  a { color: var(--link); }
+  code { font-size: .9em; overflow-wrap: anywhere; }
+  input { font: inherit; width: 100%; box-sizing: border-box; padding: .5rem .75rem; margin: 1.25rem 0 .5rem; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; }
+  article { border-top: 1px solid var(--line); padding: 1.1rem 0; }
+  article:first-child { border-top: 0; }
+  .soft { color: var(--soft); font-size: .9rem; }
+  summary { cursor: pointer; }
+  ul { margin: .3rem 0; padding-left: 1.4rem; }
+</style>
+</head>
+<body>
+<h1>AssetEditor plugins</h1>
+<p>Plugins that people have made for <a href="https://github.com/donkeyProgramming/TheAssetEditor">AssetEditor</a>.
+To install one, unzip it into <code>%USERPROFILE%\AssetEditor\Plugins\&lt;plugin id&gt;\</code> and restart AssetEditor.</p>
+<p>Nobody reviews these plugins, and they run with the same access to your PC as AssetEditor, so only install ones you
+trust. <a href="https://github.com/TheAssetEditorGroup/TheAssetEditor-Plugins#readme">How to add yours</a></p>
+<input id="search" type="search" placeholder="Search" aria-label="Search plugins" hidden>
+<p id="status" role="status">Loading…</p>
+<main id="plugins"></main>
+<noscript><p>The list needs JavaScript. You can also read <a href="plugins.json">plugins.json</a>.</p></noscript>
+<script>
+  // Everything in plugins.json comes from plugin authors, so it's only ever added as text
+  function add(parent, tag, text, className) {
+    const element = document.createElement(tag);
+    if (text) element.textContent = text;
+    if (className) element.className = className;
+    parent.append(element);
+    return element;
+  }
+
+  function addLink(parent, text, url) {
+    if (url.startsWith("https://github.com/")) add(parent, "a", text).href = url;
+  }
+
+  function formatSize(bytes) {
+    return bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  }
+
+  function addPlugin(parent, plugin) {
+    const [newest, ...older] = plugin.releases;
+    const article = add(parent, "article");
+    add(article, "h2", plugin.name);
+    add(article, "p", `By ${plugin.author}. Plugin id: ${plugin.id}`, "soft");
+    if (plugin.description) add(article, "p", plugin.description);
+    const links = add(article, "p");
+    addLink(links, `Download ${newest.version}`, newest.downloadUrl);
+    links.append(` (${formatSize(newest.size)}) · `);
+    addLink(links, "Source and help", plugin.repo);
+    add(article, "p", `For AssetEditor ${newest.assetEditorVersion}. Published ${newest.published}.`
+      + (newest.dependsOn.length ? ` Needs these plugins: ${newest.dependsOn.join(", ")}.` : ""), "soft");
+    if (older.length) {
+      const details = add(article, "details", "", "soft");
+      add(details, "summary", "Older versions");
+      const list = add(details, "ul");
+      for (const release of older) {
+        const item = add(list, "li");
+        addLink(item, release.version, release.downloadUrl);
+        item.append(` for AssetEditor ${release.assetEditorVersion}`);
+      }
+    }
+    return { article, text: [plugin.name, plugin.author, plugin.id, plugin.description].join(" ").toLowerCase() };
+  }
+
+  async function load() {
+    const status = document.getElementById("status");
+    const search = document.getElementById("search");
+    let plugins;
+    try {
+      const response = await fetch("plugins.json");
+      if (!response.ok) throw new Error(response.status);
+      plugins = (await response.json()).plugins;
+    } catch {
+      status.textContent = "The list couldn't be loaded. Try again later.";
+      return;
+    }
+    const rows = plugins.map(x => addPlugin(document.getElementById("plugins"), x));
+    const filter = () => {
+      const words = search.value.toLowerCase().split(/\s+/);
+      let shown = 0;
+      for (const { article, text } of rows) {
+        article.hidden = !words.every(x => text.includes(x));
+        if (!article.hidden) shown++;
+      }
+      status.textContent = !rows.length ? "No plugins are listed yet." : shown ? "" : "No plugins match.";
+    };
+    search.hidden = !rows.length;
+    search.addEventListener("input", filter);
+    filter();
+  }
+
+  load();
+</script>
+</body>
+</html>

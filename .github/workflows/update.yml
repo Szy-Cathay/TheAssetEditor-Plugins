@@ -1,0 +1,87 @@
+# Looks for new plugin releases, commits site/plugins.json if it changed, and publishes the site folder
+name: Update the list
+
+on:
+  schedule:
+  - cron: '17 */3 * * *'
+  push:
+    branches: [main]
+    paths: ['plugins/**', 'site/**', 'tools/**', 'built-in.json', '.github/workflows/update.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: update
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      actions: write
+    outputs:
+      publish: ${{ steps.compare.outputs.publish }}
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        ref: main
+
+    - name: Test the tools
+      run: python3 -m unittest discover tools
+
+    - name: Look for new releases
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        VIRUSTOTAL_API_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
+        REPORT_ISSUES: 'true'
+      run: python3 tools/plugin_list.py update
+
+    - name: Commit the list
+      run: |
+        if git diff --quiet -- site/plugins.json; then
+          echo "Nothing changed."
+          exit 0
+        fi
+        git config user.name 'github-actions[bot]'
+        git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+        git commit -m "Update plugins.json" -- site/plugins.json
+        git pull --rebase
+        git push
+
+    # Compares with the live list, not the last commit, so that a failed publish is tried again
+    - name: See if the site is out of date
+      id: compare
+      env:
+        LIVE: https://theasseteditorgroup.github.io/TheAssetEditor-Plugins/plugins.json
+      run: |
+        if [[ $GITHUB_EVENT_NAME == schedule ]] && curl -fsSL "$LIVE" | cmp -s - site/plugins.json; then
+          echo "The site is up to date."
+        else
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+        fi
+
+    - uses: actions/upload-pages-artifact@v5
+      if: steps.compare.outputs.publish == 'true'
+      with:
+        path: site
+
+    # GitHub turns off schedules in repos with no commits for 60 days. Enabling the workflow again restarts the count.
+    - name: Keep the schedule on
+      if: github.event_name == 'schedule'
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/update.yml/enable"
+
+  publish:
+    needs: update
+    if: needs.update.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+    - id: deploy
+      uses: actions/deploy-pages@v5

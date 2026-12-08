@@ -1,0 +1,27 @@
+# Checks the listings that a pull request adds or changes
+name: Check
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+
+    - name: Test the tools
+      run: python3 -m unittest discover tools
+
+    - name: Check the listings
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        BASE: ${{ github.event.pull_request.base.sha }}
+      run: python3 tools/plugin_list.py check "$BASE"
