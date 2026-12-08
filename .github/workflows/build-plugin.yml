@@ -52,8 +52,8 @@ jobs:
         }
 
         $plugin = Get-Content $manifests[0] -Raw | ConvertFrom-Json
-        if ($plugin.id -notmatch '^[A-Za-z0-9._-]+$') {
-          Write-Output "::error::The plugin id '$($plugin.id)' is used in file names, so it can only have letters, digits, dots, dashes and underscores."
+        if ($plugin.id -notmatch '^[A-Za-z0-9]([A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$') {
+          Write-Output "::error::The plugin id '$($plugin.id)' is used in file names, so it can only have letters, digits, dots, dashes and underscores, must start and end with a letter or digit, and can't be over 64 characters."
           exit 1
         }
         if ($env:TAG -and $env:TAG -cne "v$($plugin.version)") {
