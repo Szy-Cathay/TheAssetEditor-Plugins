@@ -1,0 +1,102 @@
+# Builds and tests a plugin repo made from TheAssetEditor-PluginTemplate, and publishes a release when a version tag is
+# pushed. Plugin repos call this file on main, so a change here reaches every author: keep it working for all of them.
+name: Build plugin
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: A branch to build in place of what started the run. Never publishes a release.
+        type: string
+        default: ''
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+    - name: Allow long paths
+      run: git config --system core.longpaths true
+
+    - uses: actions/checkout@v7
+      with:
+        ref: ${{ inputs.ref }}
+        submodules: true
+        persist-credentials: false
+
+    - uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: '10.0.x'
+
+    # Plugin.props leaves out the packages AssetEditor already has, which it reads from this restore
+    - name: Restore AssetEditor
+      run: dotnet restore TheAssetEditor/AssetEditor/AssetEditor.csproj
+
+    - name: Build
+      run: dotnet build --configuration Release
+
+    - name: Test
+      run: dotnet test --configuration Release --no-build
+
+    - name: Package
+      shell: pwsh
+      env:
+        TAG: ${{ inputs.ref == '' && github.ref_type == 'tag' && github.ref_name || '' }}
+      run: |
+        $manifests = @(Get-ChildItem DevPlugins/*/plugin.json)
+        if ($manifests.Count -ne 1) {
+          Write-Output "::error::Expected one plugin in DevPlugins, but the build made $($manifests.Count). A repo can only publish one plugin."
+          exit 1
+        }
+
+        $plugin = Get-Content $manifests[0] -Raw | ConvertFrom-Json
+        if ($plugin.id -notmatch '^[A-Za-z0-9._-]+$') {
+          Write-Output "::error::The plugin id '$($plugin.id)' is used in file names, so it can only have letters, digits, dots, dashes and underscores."
+          exit 1
+        }
+        if ($env:TAG -and $env:TAG -cne "v$($plugin.version)") {
+          Write-Output "::error::The tag is $env:TAG, but the plugin's version is $($plugin.version). Set Version in the .csproj, commit it, and tag that commit v<version>."
+          exit 1
+        }
+
+        New-Item -ItemType Directory package | Out-Null
+        Compress-Archive -Path "$($manifests[0].DirectoryName)/*" -DestinationPath "package/$($plugin.id)-$($plugin.version).zip"
+        Copy-Item $manifests[0] package/
+
+    - uses: actions/upload-artifact@v7
+      with:
+        name: plugin
+        path: package/
+        if-no-files-found: error
+
+  # Has the permissions the plugin repo's workflow gives it, which must include contents: write
+  release:
+    needs: build
+    if: inputs.ref == '' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/download-artifact@v8
+      with:
+        name: plugin
+        path: package
+
+    - name: Publish the release
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        TAG: ${{ github.ref_name }}
+      run: |
+        id=$(jq -r .id package/plugin.json)
+        name=$(jq -r .name package/plugin.json)
+        version=$(jq -r .version package/plugin.json)
+        built_for=$(jq -r .assetEditorVersion package/plugin.json)
+
+        notes="Built for AssetEditor $built_for.
+
+        To install it, unzip \`$id-$version.zip\` into \`%USERPROFILE%\\AssetEditor\\Plugins\\$id\\\` and restart AssetEditor."
+
+        options=()
+        if [[ $version == *-* ]]; then options+=(--prerelease); fi
+
+        gh release create "$TAG" package/* --verify-tag --title "$name $version" --notes "$notes" --generate-notes "${options[@]}"

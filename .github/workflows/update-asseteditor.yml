@@ -1,0 +1,103 @@
+# Moves a plugin repo's AssetEditor submodule to a newer release on a new branch, builds that, and opens a pull request.
+# Plugin repos call this file on main, so a change here reaches every author: keep it working for all of them.
+name: Update AssetEditor
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The AssetEditor release tag to move to. The newest release if empty.
+        type: string
+        default: ''
+
+jobs:
+  move:
+    runs-on: ubuntu-latest
+    outputs:
+      branch: ${{ steps.move.outputs.branch }}
+      version: ${{ steps.move.outputs.version }}
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Move the submodule
+      id: move
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ inputs.version }}
+      run: |
+        fail() { echo "::error::$1"; exit 1; }
+
+        url=$(git config -f .gitmodules submodule.TheAssetEditor.url)
+        repo=${url#https://github.com/}
+        repo=${repo%.git}
+        current=$(git rev-parse HEAD:TheAssetEditor)
+
+        version=${VERSION:-$(gh api "repos/$repo/releases/latest" --jq .tag_name)}
+        target=$(gh api "repos/$repo/commits/$version" --jq .sha) || fail "$repo has no release $version."
+
+        if [[ $target == "$current" ]]; then
+          echo "Already on AssetEditor $version." | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
+        # A plugin can be on a commit from after the newest release. Only go back if asked to.
+        if [[ -z $VERSION && $(gh api "repos/$repo/compare/$current...$target" --jq .status) == behind ]]; then
+          echo "Already on a newer AssetEditor than the newest release, $version." | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
+        gh api "repos/$repo/contents/Editors/Plugin.props?ref=$target" --silent || fail "AssetEditor $version doesn't support plugins."
+
+        branch="asseteditor-$version"
+        if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+          fail "The branch $branch already exists. Merge it, or delete it and run this again."
+        fi
+
+        git config user.name 'github-actions[bot]'
+        git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+        git switch -c "$branch"
+        git update-index --cacheinfo "160000,$target,TheAssetEditor"
+        git commit -m "Build against AssetEditor $version"
+        git push origin "$branch"
+
+        echo "branch=$branch" >> "$GITHUB_OUTPUT"
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: move
+    if: needs.move.outputs.branch != ''
+    uses: ./.github/workflows/build-plugin.yml
+    with:
+      ref: ${{ needs.move.outputs.branch }}
+
+  # Opened even if the build failed, so the author can fix the plugin on that branch
+  pull-request:
+    needs: [move, build]
+    if: ${{ !cancelled() && needs.move.outputs.branch != '' }}
+    runs-on: ubuntu-latest
+    steps:
+    - name: Open the pull request
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        BASE: ${{ github.ref_name }}
+        BRANCH: ${{ needs.move.outputs.branch }}
+        VERSION: ${{ needs.move.outputs.version }}
+        RESULT: ${{ needs.build.result }}
+        RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: |
+        if [[ $RESULT == success ]]; then
+          body="The plugin [builds and passes its tests]($RUN) against AssetEditor $VERSION. That doesn't prove it works, so try it before you merge.
+
+        To release it, raise \`Version\` in the \`.csproj\`, then push a tag for the new version."
+        else
+          body="The plugin [doesn't build or pass its tests]($RUN) against AssetEditor $VERSION yet. Push the fixes to this branch, \`$BRANCH\`."
+        fi
+
+        if ! gh pr create --base "$BASE" --head "$BRANCH" --title "Build against AssetEditor $VERSION" --body "$body"; then
+          {
+            echo "$body"
+            echo
+            echo "GitHub didn't let this workflow open the pull request. [Open it yourself](https://github.com/$GH_REPO/compare/$BASE...$BRANCH?expand=1)."
+            echo
+            echo "To have it opened for you next time, turn on **Settings > Actions > General > Allow GitHub Actions to create and approve pull requests**."
+          } >> "$GITHUB_STEP_SUMMARY"
+        fi
