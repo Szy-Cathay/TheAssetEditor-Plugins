@@ -14,6 +14,7 @@ from unittest import mock
 import plugin_list
 from plugin_list import NotFound, Problem, Temporary
 
+COMMIT = "c0ffee" * 6 + "c0ff"
 BUILT_IN = {"ids": ["kitbash"], "dlls": ["Editors.KitbasherEditor", "Shared.Core"]}
 
 
@@ -34,6 +35,9 @@ def make_zip(manifest, files=None):
 class FakeGitHub:
     def __init__(self):
         self.repos, self.release_lists, self.files, self.downloads = {}, {}, {}, []
+        # Zips with no attestation, by hash; or an exception that checking any zip raises
+        self.unattested, self.provenance_error = set(), None
+        self.verified = []
 
     def add_repo(self, repo="someone/hello", **changes):
         self.repos[repo] = {"id": len(self.repos) + 1, "private": False, "license": {"spdx_id": "MIT"}, **changes}
@@ -68,6 +72,14 @@ class FakeGitHub:
     def download(self, url, limit):
         self.downloads.append(url)
         return self.files[url]
+
+    def provenance(self, content, repo, tag):
+        self.verified.append((repo, tag))
+        if self.provenance_error:
+            raise self.provenance_error
+        if hashlib.sha256(content).hexdigest() in self.unattested:
+            raise Problem("no attestations found")
+        return {"sourceRepositoryIdentifier": str(self.repos[repo]["id"]), "sourceRepositoryDigest": COMMIT}
 
 
 class FakeScanner:
@@ -109,7 +121,45 @@ class UpdateTests(unittest.TestCase):
             "releases": [{
                 "version": "1.0.0", "assetEditorVersion": "0.80.0", "entryAssembly": "hello.dll", "dependsOn": ["Kitbash"],
                 "published": "2027-01-01", "size": len(content), "sha256": hashlib.sha256(content).hexdigest(),
+                "commit": COMMIT,
                 "downloadUrl": "https://github.com/someone/hello/releases/download/v1.0.0/hello-1.0.0.zip"}]}], plugins)
+        self.assertEqual([("someone/hello", "v1.0.0")], self.github.verified)
+
+    def test_zip_must_be_attested(self):
+        manifest = make_manifest()
+        content = make_zip(manifest)
+        self.github.unattested.add(hashlib.sha256(content).hexdigest())
+        self.github.add_release(manifest, content=content)
+        self.assert_refused("isn't built by the shared workflow")
+
+    def test_attestation_from_another_repo_with_the_name(self):
+        self.github.add_release(make_manifest())
+        with mock.patch.object(self.github, "provenance", return_value={
+                "sourceRepositoryIdentifier": "99", "sourceRepositoryDigest": COMMIT}):
+            self.assert_refused("built in another repo")
+
+    def test_attestation_without_a_commit(self):
+        self.github.add_release(make_manifest())
+        with mock.patch.object(self.github, "provenance", return_value={"sourceRepositoryIdentifier": "1"}):
+            self.assert_refused("doesn't say which commit")
+
+    def test_attestation_check_that_fails_to_run_is_tried_again(self):
+        self.github.add_release(make_manifest())
+        self.github.provenance_error = Temporary("HTTP 502")
+        self.assertEqual(([], {"hello": None}), self.update())
+
+    def test_release_listed_before_attestations_is_checked_again(self):
+        self.github.add_release(make_manifest())
+        old, _ = self.update()
+        del old[0]["releases"][0]["commit"]
+        self.github.verified.clear()
+        self.assertEqual(old[0]["releases"][0]["sha256"], self.update(old)[0][0]["releases"][0]["sha256"])
+        self.assertEqual(1, len(self.github.verified))
+
+        self.github.unattested.add(old[0]["releases"][0]["sha256"])
+        plugins, problems = self.update(old)
+        self.assertEqual([], plugins)
+        self.assertIn("isn't built by the shared workflow", problems["hello"][0])
 
     def test_new_release_goes_first_and_gives_the_texts(self):
         self.github.add_release(make_manifest(version="1.9.0"))

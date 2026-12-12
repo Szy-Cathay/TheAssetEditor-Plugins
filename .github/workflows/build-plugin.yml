@@ -71,16 +71,26 @@ jobs:
         path: package/
         if-no-files-found: error
 
-  # Has the permissions the plugin repo's workflow gives it, which must include contents: write
+  # The plugin repo's workflow must give these permissions. The attestation says which workflow built the zip, from
+  # which commit of the plugin's repo. The list only takes zips that have one. This job runs none of the plugin's code.
   release:
     needs: build
     if: inputs.ref == '' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
     - uses: actions/download-artifact@v8
       with:
         name: plugin
         path: package
+
+    - name: Attest the zip
+      uses: actions/attest-build-provenance@v4
+      with:
+        subject-path: package/*.zip
 
     - name: Publish the release
       env:
@@ -95,7 +105,7 @@ jobs:
 
         notes="Built for AssetEditor $built_for.
 
-        To install it, unzip \`$id-$version.zip\` into \`%USERPROFILE%\\AssetEditor\\Plugins\\$id\\\` and restart AssetEditor."
+        To install it, open **Settings > Plugins** in AssetEditor. Install it from **Browse** if it's listed there, or download \`$id-$version.zip\` and click **Install from file**. Then restart AssetEditor."
 
         options=()
         if [[ $version == *-* ]]; then options+=(--prerelease); fi

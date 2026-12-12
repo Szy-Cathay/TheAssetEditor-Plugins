@@ -18,6 +18,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -36,6 +37,10 @@ VERSION = re.compile(r"\d{1,9}(\.\d{1,9}){1,3}")
 MAX_ZIP_BYTES = 100 * 1024 * 1024
 MAX_UNPACKED_BYTES = 500 * 1024 * 1024
 MAX_MANIFEST_BYTES = 64 * 1024
+
+# The workflow that builds every listed zip, from a tag of the plugin's repo. Its attestation ties the zip to that
+# commit of the repo's source. Any version of it in this repo will do: plugin repos pin one, and Dependabot moves them on.
+SIGNER_WORKFLOW = "TheAssetEditorGroup/TheAssetEditor-Plugins/.github/workflows/build-plugin.yml"
 
 # How many of VirusTotal's scanners must call a zip malicious before it's held back. One is usually a false alarm.
 MALICIOUS_LIMIT = 2
@@ -102,6 +107,26 @@ class GitHub:
     def download(self, url, limit):
         # Without the token: people download it without one too
         return request(url, limit=limit)
+
+    def provenance(self, content, repo, tag):
+        """The certificate of the zip's build provenance attestation, checked by the GitHub CLI: signed by
+        SIGNER_WORKFLOW on a GitHub-hosted runner, for a build of repo at tag. The CLI reads GITHUB_TOKEN."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "plugin.zip"
+            path.write_bytes(content)
+            result = subprocess.run(
+                ["gh", "attestation", "verify", str(path), "--repo", repo, "--signer-workflow", SIGNER_WORKFLOW,
+                 "--source-ref", f"refs/tags/{tag}", "--deny-self-hosted-runners", "--format", "json"],
+                capture_output=True, encoding="utf-8")
+        if result.returncode != 0:
+            error = " ".join((result.stderr or result.stdout).split())
+            if re.search(r"HTTP 5\d\d|timeout|timed out|connection|rate limit", error, re.IGNORECASE):
+                raise Temporary(f"Couldn't check the attestation: {error}")
+            raise Problem(error or "gh attestation verify failed")
+        try:
+            return json.loads(result.stdout)[0]["verificationResult"]["signature"]["certificate"]
+        except (ValueError, LookupError, TypeError) as e:
+            raise Temporary(f"gh attestation verify gave output this script can't read: {e}") from e
 
 
 class VirusTotal:
@@ -204,7 +229,7 @@ def read_listings(folder):
     return listings, problems
 
 
-def read_release(github, plugin_id, release, known_ids, dll_owners, trusted=(), scanner=None):
+def read_release(github, plugin_id, repo, repo_id, release, known_ids, dll_owners, trusted=(), scanner=None):
     """Checks a release that isn't in the list yet. Returns its entry, and the manifest's name, author and description."""
     assets = {x["name"]: x for x in release["assets"] if x.get("state", "uploaded") == "uploaded"}
     if "plugin.json" not in assets:
@@ -255,6 +280,7 @@ def read_release(github, plugin_id, release, known_ids, dll_owners, trusted=(), 
     if asset.get("digest") not in (None, f"sha256:{sha256}"):
         raise Temporary(f"{zip_name} changed while it was being read")
     check_zip(zip_name, content, manifest, entry_assembly)
+    commit = check_provenance(github, zip_name, content, repo, repo_id, release["tag_name"])
 
     if scanner and sha256 not in trusted:
         count = scanner.malicious_count(zip_name, content, sha256)
@@ -272,7 +298,24 @@ def read_release(github, plugin_id, release, known_ids, dll_owners, trusted=(), 
         "downloadUrl": asset["browser_download_url"],
         "size": len(content),
         "sha256": sha256,
+        "commit": commit,
     }, texts
+
+
+def check_provenance(github, zip_name, content, repo, repo_id, tag):
+    """Returns the commit of the repo that the zip was built from."""
+    try:
+        certificate = github.provenance(content, repo, tag)
+    except Problem as e:
+        raise Problem(f"{zip_name} isn't built by the shared workflow from this repo's tag {tag}, so it can't be "
+                      f"listed. Publish it with the template's Build workflow, by pushing the tag. ({e})") from e
+    # The CLI checked the repo by name. Its id is checked too, as a repo can be deleted and another made with its name.
+    if str(certificate.get("sourceRepositoryIdentifier")) != str(repo_id):
+        raise Problem(f"{zip_name} was built in another repo that had the name {repo}")
+    commit = certificate.get("sourceRepositoryDigest")
+    if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise Problem(f"The attestation of {zip_name} doesn't say which commit it was built from")
+    return commit
 
 
 def check_zip(zip_name, content, manifest, entry_assembly):
@@ -337,6 +380,9 @@ def read_plugin(github, listing, old, known_ids, dll_owners, scanner=None):
     for release in releases:
         tag = release["tag_name"]
         known = recorded.get(tag)
+        # Listed before zips had to be attested, so it's checked again
+        if known and "commit" not in known:
+            known = None
         if known:
             asset = next((x for x in release["assets"] if x["name"] == f"{plugin_id}-{known['version']}.zip"), None)
             if asset is None:
@@ -350,7 +396,7 @@ def read_plugin(github, listing, old, known_ids, dll_owners, scanner=None):
 
         try:
             entry, entry_texts = read_release(
-                github, plugin_id, release, known_ids, dll_owners, listing.get("trustedZips", []), scanner)
+                github, plugin_id, repo, info["id"], release, known_ids, dll_owners, listing.get("trustedZips", []), scanner)
         except (Problem, NotFound) as e:
             # Older releases may be from before the plugin used the template
             if release is releases[0]:
