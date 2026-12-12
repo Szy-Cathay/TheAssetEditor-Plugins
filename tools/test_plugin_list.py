@@ -336,6 +336,53 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(["hello"], [x["id"] for x in plugins])
         self.assertIn("hello already uses the DLL name", problems["apple"][0])
 
+    def test_revoked_plugin_is_listed_without_releases_or_reading_its_repo(self):
+        self.github.add_release(make_manifest())
+        old, _ = self.update()
+        self.github.repos.clear()  # Its repo is gone
+        self.github.downloads.clear()
+        self.listings["hello"]["revoked"] = "Deletes files"
+        self.listings["hello"]["revokedVersions"] = {"1.0.0": "Deletes files"}
+        plugins, problems = self.update(old)
+        self.assertEqual({}, problems)
+        self.assertEqual([{
+            "id": "hello", "name": "Hello Editor", "author": "Someone", "description": "Says hello.",
+            "repo": "https://github.com/someone/hello", "repoId": 1, "releases": [], "revoked": "Deletes files",
+            "revokedVersions": {"1.0.0": "Deletes files"}}], plugins)
+        self.assertEqual([], self.github.downloads)
+
+    def test_revoked_plugin_that_was_never_listed(self):
+        self.listings["hello"]["revoked"] = "Malware"
+        plugins, problems = self.update()
+        self.assertEqual({}, problems)
+        self.assertEqual([{"id": "hello", "name": "hello", "author": "someone", "description": "",
+                           "repo": "https://github.com/someone/hello", "releases": [], "revoked": "Malware"}], plugins)
+
+    def test_revoking_a_plugin_can_be_undone(self):
+        self.github.add_release(make_manifest())
+        old, _ = self.update()
+        self.listings["hello"]["revoked"] = "Mistake"
+        revoked, _ = self.update(old)
+        del self.listings["hello"]["revoked"]
+        plugins, problems = self.update(revoked)
+        self.assertEqual({}, problems)
+        self.assertEqual(old, plugins)
+
+    def test_revoked_version_is_dropped_and_never_listed_again(self):
+        self.github.add_release(make_manifest(version="1.0.0"))
+        self.github.add_release(make_manifest(version="1.1.0"), day=2)
+        old, _ = self.update()
+        self.listings["hello"]["revokedVersions"] = {"1.1": "Crashes"}
+        self.github.downloads.clear()
+        plugins, problems = self.update(old)
+        self.assertEqual({}, problems)
+        self.assertEqual(["1.0.0"], [x["version"] for x in plugins[0]["releases"]])
+        self.assertEqual({"1.1": "Crashes"}, plugins[0]["revokedVersions"])
+        self.assertEqual([], self.github.downloads)
+
+        # Not even when the list starts over
+        self.assertEqual(["1.0.0"], [x["version"] for x in self.update()[0][0]["releases"]])
+
     def test_virus_scan(self):
         self.github.add_release(make_manifest())
         self.assertEqual(1, len(self.update(scanner=FakeScanner(1))[0]))
@@ -374,11 +421,24 @@ class ListingTests(unittest.TestCase):
             ("hello.json", {"id": "bye", "repo": "a/b"}, "plugins/bye.json"),
             ("more/hello.json", {"id": "hello", "repo": "a/b"}, "plugins/hello.json"),
             ("hello.json", {"id": "hello", "repo": "https://github.com/a/b"}, "owner/name"),
+            ("hello.json", {"id": "hello", "repo": "a/b", "revoked": " "}, "must be a reason"),
+            ("hello.json", {"id": "hello", "repo": "a/b", "revoked": True}, "must be a reason"),
+            ("hello.json", {"id": "hello", "repo": "a/b", "revoked": "x" * 501}, "over 500"),
+            ("hello.json", {"id": "hello", "repo": "a/b", "revokedVersions": ["1.0"]}, "map versions"),
+            ("hello.json", {"id": "hello", "repo": "a/b", "revokedVersions": {"latest": "x"}}, "numbers with dots"),
+            ("hello.json", {"id": "hello", "repo": "a/b", "revokedVersions": {"1.0": ""}}, "must be a reason"),
         ):
             with self.subTest(content):
                 listings, problems = self.read({name: content})
                 self.assertEqual({}, listings)
                 self.assertIn(text, problems[name])
+
+    def test_reasons_have_their_spaces_tidied(self):
+        listings, problems = self.read({"hello.json": {"id": "hello", "repo": "a/b", "revoked": " Steals\n  tokens ",
+                                                       "revokedVersions": {"1.0": "a  b"}}})
+        self.assertEqual({}, problems)
+        self.assertEqual("Steals tokens", listings["hello"]["revoked"])
+        self.assertEqual({"1.0": "a b"}, listings["hello"]["revokedVersions"])
 
     def test_one_repo_cannot_be_listed_twice(self):
         listings, problems = self.read({"a.json": {"id": "a", "repo": "x/y"}, "b.json": {"id": "b", "repo": "X/Y"}})
@@ -444,6 +504,15 @@ class CheckTests(unittest.TestCase):
         result, output = self.check({"id": "zebra", "repo": "someone/zebra"})
         self.assertEqual(0, result, output)
         self.assertIn("zebra is fine", output)
+
+    def test_revoking_is_pointed_out_and_does_not_read_the_repo(self):
+        self.github.repos.clear()
+        warnings = []
+        with mock.patch.object(plugin_list, "warn", warnings.append):
+            result, output = self.check({"id": "zebra", "repo": "someone/zebra", "revoked": "Malware"})
+        self.assertEqual(0, result, output)
+        self.assertIn("zebra is revoked", output)
+        self.assertEqual(["This sets revoked for zebra. Only a maintainer should."], warnings)
 
     def test_built_in_ids_come_from_its_own_checkout(self):
         # A pull request that edits built-in.json in its own checkout doesn't change what's built in

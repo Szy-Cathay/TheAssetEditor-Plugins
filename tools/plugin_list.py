@@ -37,6 +37,7 @@ VERSION = re.compile(r"\d{1,9}(\.\d{1,9}){1,3}")
 MAX_ZIP_BYTES = 100 * 1024 * 1024
 MAX_UNPACKED_BYTES = 500 * 1024 * 1024
 MAX_MANIFEST_BYTES = 64 * 1024
+MAX_REASON_CHARS = 500
 
 # The workflow that builds every listed zip, from a tag of the plugin's repo. Its attestation ties the zip to that
 # commit of the repo's source. Any version of it in this repo will do: plugin repos pin one, and Dependabot moves them on.
@@ -192,6 +193,38 @@ def read_text(manifest, field, limit, required=False):
     return value
 
 
+LISTING_FIELDS = {"id", "repo", "trustedZips", "revoked", "revokedVersions"}
+# Only maintainers set these
+MAINTAINER_FIELDS = ("trustedZips", "revoked", "revokedVersions")
+
+
+def read_reason(value, field):
+    if not isinstance(value, str) or not value.strip():
+        raise Problem(f"{field} must be a reason, as text")
+    value = " ".join(value.split())
+    if len(value) > MAX_REASON_CHARS:
+        raise Problem(f"The reason in {field} is over {MAX_REASON_CHARS} characters")
+    return value
+
+
+def read_revocations(listing):
+    """Checks a listing's revoked and revokedVersions, and tidies their reasons' spaces."""
+    if "revoked" in listing:
+        listing["revoked"] = read_reason(listing["revoked"], "revoked")
+    versions = listing.get("revokedVersions", {})
+    if not isinstance(versions, dict):
+        raise Problem('revokedVersions must map versions to reasons, such as {"1.2.0": "Deletes files"}')
+    for version, reason in versions.items():
+        if not VERSION.fullmatch(version):
+            raise Problem(f"The version {version!r} in revokedVersions must be numbers with dots, such as 1.2.0")
+        versions[version] = read_reason(reason, f"revokedVersions {version}")
+
+
+def is_revoked(version, listing):
+    """Whether a maintainer withdrew this version. 1.2 and 1.2.0 are the same."""
+    return any(version_key(version) == version_key(x) for x in listing.get("revokedVersions", {}))
+
+
 def read_listings(folder):
     """Returns the valid listings by id, and the problems by file name."""
     listings, problems, ids, repos = {}, {}, {}, {}
@@ -204,7 +237,7 @@ def read_listings(folder):
                 listing = json.loads(path.read_text(encoding="utf-8-sig"))
             except ValueError as e:
                 raise Problem(f"It isn't valid JSON: {e}") from e
-            if not isinstance(listing, dict) or not {"id", "repo"} <= set(listing) <= {"id", "repo", "trustedZips"}:
+            if not isinstance(listing, dict) or not {"id", "repo"} <= set(listing) <= LISTING_FIELDS:
                 raise Problem('It must have an "id" and a "repo", and nothing else')
             plugin_id, repo = listing["id"], listing["repo"]
             if not isinstance(plugin_id, str) or not ID.fullmatch(plugin_id):
@@ -217,6 +250,7 @@ def read_listings(folder):
             trusted = listing.get("trustedZips", [])
             if not isinstance(trusted, list) or not all(isinstance(x, str) for x in trusted):
                 raise Problem("trustedZips must be a list of SHA-256 hashes")
+            read_revocations(listing)
             if plugin_id.lower() in ids:
                 raise Problem(f"{ids[plugin_id.lower()]} is already listed, and ids that only differ in case clash")
             if repo.lower() in repos:
@@ -362,18 +396,19 @@ def read_plugin(github, listing, old, known_ids, dll_owners, scanner=None):
         raise Problem(f"{url} doesn't exist or isn't public") from e
     if info["private"]:
         raise Problem(f"{url} isn't public")
-    if old and old["repoId"] != info["id"]:
+    if old and old.get("repoId", info["id"]) != info["id"]:
         raise Problem(f"{url} isn't the repo that was listed: someone deleted or renamed that one and made another with "
                       "its name. If that's fine, remove the listing, wait for the list to update, and add it again")
     if (info.get("license") or {}).get("spdx_id") in (None, "NOASSERTION"):
         raise Problem(f"GitHub doesn't find an open-source licence in {url}. Add one as a LICENSE file")
 
-    releases = [x for x in releases if not x["draft"] and not x["prerelease"]]
+    releases = [x for x in releases if not x["draft"] and not x["prerelease"]
+                and not (VERSION.fullmatch(x["tag_name"].removeprefix("v")) and is_revoked(x["tag_name"].removeprefix("v"), listing))]
     if not releases:
         return None, [f"{url} has no releases, not counting drafts and pre-releases"]
     releases.sort(key=lambda x: x["published_at"], reverse=True)
 
-    recorded = {f"v{x['version']}": x for x in old["releases"]} if old else {}
+    recorded = {f"v{x['version']}": x for x in old["releases"] if not is_revoked(x["version"], listing)} if old else {}
     texts = {x: old[x] for x in ("name", "author", "description")} if old else None
     top_version = max((version_key(x["version"]) for x in recorded.values()), default=(-1,))
     entries, problems, unsure = [], [], False
@@ -415,7 +450,7 @@ def read_plugin(github, listing, old, known_ids, dll_owners, scanner=None):
     if not entries:
         return None, problems
     entries.sort(key=lambda x: version_key(x["version"]), reverse=True)
-    return {
+    return with_revoked_versions({
         "id": plugin_id,
         "name": texts["name"],
         "author": texts["author"] or repo.split("/")[0],
@@ -423,7 +458,31 @@ def read_plugin(github, listing, old, known_ids, dll_owners, scanner=None):
         "repo": url,
         "repoId": info["id"],
         "releases": entries,
-    }, problems
+    }, listing), problems
+
+
+def with_revoked_versions(entry, listing):
+    if listing.get("revokedVersions"):
+        entry["revokedVersions"] = dict(listing["revokedVersions"])
+    return entry
+
+
+def revoked_entry(listing, old):
+    """A withdrawn plugin's entry: nothing to download, but AssetEditor warns whoever has it and won't load it. It's made
+    without reading the repo, which may be gone."""
+    repo = listing["repo"]
+    entry = {
+        "id": listing["id"],
+        "name": old["name"] if old else listing["id"],
+        "author": old["author"] if old else repo.split("/")[0],
+        "description": old["description"] if old else "",
+        "repo": old["repo"] if old else f"https://github.com/{repo}",
+    }
+    if old and "repoId" in old:
+        entry["repoId"] = old["repoId"]
+    entry["releases"] = []
+    entry["revoked"] = listing["revoked"]
+    return with_revoked_versions(entry, listing)
 
 
 # --- The whole list ----------------------------------------------------------------------------------------------------
@@ -455,6 +514,9 @@ def update_list(github, listings, old_plugins, built_in, scanner=None):
     plugins, problems = [], {}
     for plugin_id, listing in listings.items():
         entry = old.get(plugin_id)
+        if "revoked" in listing:
+            plugins.append(revoked_entry(listing, entry))
+            continue
         try:
             check_not_built_in(plugin_id, built_in)
             entry, found = read_plugin(github, listing, entry, known_ids, dll_owners, scanner)
@@ -526,6 +588,11 @@ def check(base):
     for name in changed:
         plugin_id = name.removesuffix(".json")
         found = [problems[name]] if name in problems else []
+        if not found and "revoked" in listings[plugin_id]:
+            # Its repo isn't read: it may be gone
+            print(f"{plugin_id} is revoked: {listings[plugin_id]['revoked']}")
+            point_out(base, listings[plugin_id], root)
+            continue
         if not found:
             others = [x for x in read_list() if x["id"] != plugin_id and x["id"] in listings]
             try:
@@ -553,14 +620,17 @@ def point_out(base, listing, root=ROOT):
     repo, author = listing["repo"], os.environ.get("PR_AUTHOR")
     if author and author.lower() != repo.split("/")[0].lower():
         warn(f"{author} opened this pull request, but {repo} isn't in their account. Check that its owner agrees.")
-    if listing.get("trustedZips"):
-        warn(f"{listing['id']} skips the VirusTotal check for the zips in trustedZips. Only a maintainer should add those.")
     try:
-        before = json.loads(git("show", f"{base}:plugins/{listing['id']}.json", cwd=root))["repo"]
+        before = json.loads(git("show", f"{base}:plugins/{listing['id']}.json", cwd=root))
     except subprocess.CalledProcessError:
-        return
-    if before.lower() != repo.lower():
-        warn(f"This moves {listing['id']} from {before} to {repo}. Check it against the rules for taking over a plugin.")
+        before = None
+    for field in MAINTAINER_FIELDS:
+        if listing.get(field) and listing.get(field) != (before or {}).get(field):
+            warn(f"This sets {field} for {listing['id']}. Only a maintainer should.")
+    if listing.get("trustedZips"):
+        warn(f"{listing['id']} skips the VirusTotal check for the zips in trustedZips.")
+    if before and before["repo"].lower() != repo.lower():
+        warn(f"This moves {listing['id']} from {before['repo']} to {repo}. Check it against the rules for taking over a plugin.")
 
 
 def update():
