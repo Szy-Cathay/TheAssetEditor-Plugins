@@ -5,6 +5,9 @@
     python tools/plugin_list.py built-in <build folder>  rewrite built-in.json from a build of AssetEditor
 
 A plugin's zip is only ever read, never unpacked or run.
+
+check reads the listings from LISTINGS_ROOT if it's set: a checkout of the pull request. Everything else, this script
+included, comes from the checkout it's in, so a pull request can't change how it's checked.
 """
 
 import hashlib
@@ -454,19 +457,25 @@ def as_code(text):
     return "`" + " ".join(text.replace("`", "'").split()) + "`"
 
 
-def git(*arguments):
-    return subprocess.run(["git", *arguments], cwd=ROOT, check=True, capture_output=True, encoding="utf-8").stdout
+def git(*arguments, cwd=ROOT):
+    return subprocess.run(["git", *arguments], cwd=cwd, check=True, capture_output=True, encoding="utf-8").stdout
+
+
+def listings_root():
+    """Where check reads the listings from: the pull request's checkout."""
+    return Path(os.environ.get("LISTINGS_ROOT") or ROOT).resolve()
 
 
 def check(base):
-    changed = git("diff", "--name-only", "--no-renames", "-z", "--diff-filter=d", f"{base}...HEAD", "--", "plugins/")
+    root = listings_root()
+    changed = git("diff", "--name-only", "--no-renames", "-z", "--diff-filter=d", f"{base}...HEAD", "--", "plugins/", cwd=root)
     changed = [x.removeprefix("plugins/") for x in changed.split("\0") if x]
     if not changed:
         print("No listings were added or changed.")
         return 0
 
     github, built_in = GitHub(os.environ.get("GITHUB_TOKEN")), read_built_in()
-    listings, problems = read_listings(ROOT / "plugins")
+    listings, problems = read_listings(root / "plugins")
     failed = False
     for name in changed:
         plugin_id = name.removesuffix(".json")
@@ -489,11 +498,11 @@ def check(base):
 
         newest = entry["releases"][0]
         print(f"{plugin_id} is fine: {entry['name']} {newest['version']}, for AssetEditor {newest['assetEditorVersion']}")
-        point_out(base, listings[plugin_id])
+        point_out(base, listings[plugin_id], root)
     return 1 if failed else 0
 
 
-def point_out(base, listing):
+def point_out(base, listing, root=ROOT):
     """Warns about what a maintainer should look at before merging."""
     repo, author = listing["repo"], os.environ.get("PR_AUTHOR")
     if author and author.lower() != repo.split("/")[0].lower():
@@ -501,7 +510,7 @@ def point_out(base, listing):
     if listing.get("trustedZips"):
         warn(f"{listing['id']} skips the VirusTotal check for the zips in trustedZips. Only a maintainer should add those.")
     try:
-        before = json.loads(git("show", f"{base}:plugins/{listing['id']}.json"))["repo"]
+        before = json.loads(git("show", f"{base}:plugins/{listing['id']}.json", cwd=root))["repo"]
     except subprocess.CalledProcessError:
         return
     if before.lower() != repo.lower():

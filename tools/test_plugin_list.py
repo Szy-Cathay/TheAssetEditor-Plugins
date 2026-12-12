@@ -3,6 +3,8 @@
 import hashlib
 import io
 import json
+import os
+import subprocess
 import tempfile
 import unittest
 import zipfile
@@ -355,6 +357,59 @@ class VirusTotalTests(unittest.TestCase):
         self.assertEqual(0, self.scan(
             NotFound("x"), {"id": "analysis"}, {"attributes": {"status": "queued", "stats": {}}},
             {"attributes": {"status": "completed", "stats": {"malicious": 0}}}))
+
+
+class CheckTests(unittest.TestCase):
+    """check reads the listings from LISTINGS_ROOT, and everything else from its own checkout."""
+
+    def git(self, *arguments):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *arguments], cwd=self.folder, check=True,
+                       capture_output=True)
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.folder = Path(self.temporary.name)
+        (self.folder / "plugins").mkdir()
+        self.git("init", "-q")
+        self.git("commit", "-q", "--allow-empty", "-m", "base")
+        self.base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.folder, check=True, capture_output=True,
+                                   encoding="utf-8").stdout.strip()
+        self.github = FakeGitHub()
+        self.github.add_repo("someone/zebra")
+        self.github.add_release(make_manifest("zebra"), "someone/zebra")
+
+    def check(self, listing):
+        (self.folder / "plugins" / "zebra.json").write_text(json.dumps(listing), encoding="utf-8")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "listing")
+        output = io.StringIO()
+        with mock.patch.dict(os.environ, {"LISTINGS_ROOT": str(self.folder), "PR_AUTHOR": "someone"}), \
+                mock.patch.object(plugin_list, "GitHub", lambda token: self.github), \
+                mock.patch("sys.stdout", output):
+            result = plugin_list.check(self.base)
+        return result, output.getvalue()
+
+    def test_reads_the_listings_from_the_pull_request(self):
+        result, output = self.check({"id": "zebra", "repo": "someone/zebra"})
+        self.assertEqual(0, result, output)
+        self.assertIn("zebra is fine", output)
+
+    def test_built_in_ids_come_from_its_own_checkout(self):
+        # A pull request that edits built-in.json in its own checkout doesn't change what's built in
+        (self.folder / "built-in.json").write_text(json.dumps({"ids": [], "dlls": []}), encoding="utf-8")
+        built_in = json.loads((plugin_list.ROOT / "built-in.json").read_text(encoding="utf-8"))["ids"][0]
+        self.github.add_repo("someone/kit")
+        self.github.add_release(make_manifest(built_in), "someone/kit")
+        (self.folder / "plugins" / "zebra.json").unlink(missing_ok=True)
+        (self.folder / "plugins" / f"{built_in}.json").write_text(json.dumps({"id": built_in, "repo": "someone/kit"}))
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "listing")
+        output = io.StringIO()
+        with mock.patch.dict(os.environ, {"LISTINGS_ROOT": str(self.folder)}), \
+                mock.patch.object(plugin_list, "GitHub", lambda token: self.github), mock.patch("sys.stdout", output):
+            self.assertEqual(1, plugin_list.check(self.base))
+        self.assertIn("built-in", output.getvalue())
 
 
 class ReportTests(unittest.TestCase):

@@ -1,4 +1,5 @@
-# Checks the listings that a pull request adds or changes
+# Checks the listings that a pull request adds or changes. The checks are the base branch's, so a pull request that
+# changes the tools can't change how its own listings are checked. Only plugins/ is read from the pull request.
 name: Check
 
 on:
@@ -11,12 +12,23 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v7
+    - name: Check out the pull request
+      uses: actions/checkout@v7
       with:
+        path: pr
         fetch-depth: 0
         persist-credentials: false
 
+    - name: Check out the base branch
+      uses: actions/checkout@v7
+      with:
+        path: base
+        ref: ${{ github.event.pull_request.base.sha }}
+        persist-credentials: false
+
+    # The pull request's own tests, for one that changes the tools. They run without secrets or write access.
     - name: Test the tools
+      working-directory: pr
       run: python3 -m unittest discover tools
 
     - name: Check the listings
@@ -24,4 +36,5 @@ jobs:
         GITHUB_TOKEN: ${{ github.token }}
         PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         BASE: ${{ github.event.pull_request.base.sha }}
-      run: python3 tools/plugin_list.py check "$BASE"
+        LISTINGS_ROOT: ${{ github.workspace }}/pr
+      run: python3 base/tools/plugin_list.py check "$BASE"
