@@ -2,6 +2,27 @@
   "schemaVersion": 1,
   "plugins": [
     {
+      "id": "asset-editor-mcp",
+      "name": "AssetEditorMCP",
+      "author": "Szy-Cathay",
+      "description": "Connect local MCP clients over stdio to inspect assets, manage editor tabs, preview variants and work with Kitbash and packs. Enable access in Plugin settings. Optionally assign individual client keys and permissions. Clients may send returned data to their AI provider.",
+      "repo": "https://github.com/Szy-Cathay/TheAssetEditor-Plugin-AssetEditorMCP",
+      "repoId": 1495713984,
+      "releases": [
+        {
+          "version": "2.0.0",
+          "assetEditorVersion": "0.79.0",
+          "entryAssembly": "Editors.AssetEditorMCP.dll",
+          "dependsOn": [],
+          "published": "2026-12-14",
+          "downloadUrl": "https://github.com/Szy-Cathay/TheAssetEditor-Plugin-AssetEditorMCP/releases/download/v2.0.0/asset-editor-mcp-2.0.0.zip",
+          "size": 1115535,
+          "sha256": "1e6d7dfb8ffaa516925fb34c36275055f4138c95715fa286ac9c1ceda479171d",
+          "commit": "ae3df839143142d1fe03ef28b41436834765a90d"
+        }
+      ]
+    },
+    {
       "id": "better-ui",
       "name": "BetterUI",
       "author": "Szy-Cathay",
