@@ -75,6 +75,17 @@
       "repoId": 1488100312,
       "releases": [
         {
+          "version": "1.1.1",
+          "assetEditorVersion": "0.80.0",
+          "entryAssembly": "HelloEditor.dll",
+          "dependsOn": [],
+          "published": "2026-12-14",
+          "downloadUrl": "https://github.com/TheAssetEditorGroup/TheAssetEditor-PluginTemplate/releases/download/v1.1.1/hello-1.1.1.zip",
+          "size": 29711,
+          "sha256": "a1c50f7672058eac046cb4915fedcb409a9324396002cba24858d237d83251a2",
+          "commit": "3106735b1cc148ad46b790536ec5c8fa5b446c09"
+        },
+        {
           "version": "1.1.0",
           "assetEditorVersion": "0.79.0",
           "entryAssembly": "HelloEditor.dll",
