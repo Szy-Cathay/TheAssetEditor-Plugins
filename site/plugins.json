@@ -10,6 +10,17 @@
       "repoId": 1495713984,
       "releases": [
         {
+          "version": "2.0.1",
+          "assetEditorVersion": "0.80.0",
+          "entryAssembly": "Editors.AssetEditorMCP.dll",
+          "dependsOn": [],
+          "published": "2026-12-14",
+          "downloadUrl": "https://github.com/Szy-Cathay/TheAssetEditor-Plugin-AssetEditorMCP/releases/download/v2.0.1/asset-editor-mcp-2.0.1.zip",
+          "size": 1115537,
+          "sha256": "51ad9f94a1cad16f4e647264ae5d8db6a0262ecd2723c30517b53704cfa9c250",
+          "commit": "e61432f0272e43414f868e63ad8eedca0f31023e"
+        },
+        {
           "version": "2.0.0",
           "assetEditorVersion": "0.79.0",
           "entryAssembly": "Editors.AssetEditorMCP.dll",
@@ -31,6 +42,17 @@
       "repoId": 1488257822,
       "releases": [
         {
+          "version": "1.0.0",
+          "assetEditorVersion": "0.80.0",
+          "entryAssembly": "BetterUI.dll",
+          "dependsOn": [],
+          "published": "2026-12-14",
+          "downloadUrl": "https://github.com/Szy-Cathay/TheAssetEditor-Plugin-BetterUI/releases/download/v1.0.0/better-ui-1.0.0.zip",
+          "size": 205465,
+          "sha256": "c4e071d6990fa94fb1e01410c70d8a567ab9c362fdcadcbcf6e4df18d0c5dcb2",
+          "commit": "b2d63b4f3f5cc18f0e2fa2dc390b6df036dd13f9"
+        },
+        {
           "version": "0.1.3",
           "assetEditorVersion": "0.79.0",
           "entryAssembly": "BetterUI.dll",
@@ -51,6 +73,19 @@
       "repo": "https://github.com/Szy-Cathay/TheAssetEditor-Plugin-BlenderControls",
       "repoId": 1493691110,
       "releases": [
+        {
+          "version": "1.0.0",
+          "assetEditorVersion": "0.80.0",
+          "entryAssembly": "Editors.BlenderControls.dll",
+          "dependsOn": [
+            "kitbash"
+          ],
+          "published": "2026-12-14",
+          "downloadUrl": "https://github.com/Szy-Cathay/TheAssetEditor-Plugin-BlenderControls/releases/download/v1.0.0/blender-controls-1.0.0.zip",
+          "size": 75225,
+          "sha256": "08668d62c13f567b9fff6c88665cd79abc45a6836827738db3e9848bd85e4c81",
+          "commit": "6b71af3686f70a05627004aa73ab669d4df0bd90"
+        },
         {
           "version": "0.1.0",
           "assetEditorVersion": "0.79.0",
