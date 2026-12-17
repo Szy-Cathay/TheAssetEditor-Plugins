@@ -3,7 +3,7 @@
 The list of plugins for [AssetEditor](https://github.com/donkeyProgramming/TheAssetEditor). Browse it at
 **https://theasseteditorgroup.github.io/TheAssetEditor-Plugins/**
 
-Plugins need an AssetEditor newer than v0.79, which isn't out yet.
+Plugins need AssetEditor v0.80 or newer: v0.80 was the first release with plugins.
 
 ## Add your plugin
 
