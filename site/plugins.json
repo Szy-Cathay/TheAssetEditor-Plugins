@@ -105,10 +105,21 @@
       "id": "hello",
       "name": "Hello Editor",
       "author": "TheAssetEditorGroup",
-      "description": "A sample plugin: a text editor for .hello files, a 3D editor, a menu, settings and a startup task.",
+      "description": "A sample plugin: a text editor for .hello files, a 3D editor, a menu, a side panel, settings and a startup task.",
       "repo": "https://github.com/TheAssetEditorGroup/TheAssetEditor-PluginTemplate",
       "repoId": 1488100312,
       "releases": [
+        {
+          "version": "1.2.0",
+          "assetEditorVersion": "0.80.0",
+          "entryAssembly": "HelloEditor.dll",
+          "dependsOn": [],
+          "published": "2026-12-17",
+          "downloadUrl": "https://github.com/TheAssetEditorGroup/TheAssetEditor-PluginTemplate/releases/download/v1.2.0/hello-1.2.0.zip",
+          "size": 38724,
+          "sha256": "2b907219910ffbbcd4b34fb6154dbf8638856f337b7f53009ce2265c5f66ee5e",
+          "commit": "86eeb2c2f7d6c1494361e18aa26b92f27da99c5c"
+        },
         {
           "version": "1.1.1",
           "assetEditorVersion": "0.80.0",
