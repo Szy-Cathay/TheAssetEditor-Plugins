@@ -113,6 +113,27 @@
       ]
     },
     {
+      "id": "git-manager",
+      "name": "Git Manager",
+      "author": "Szy-Cathay",
+      "description": "Manage local Git changes, commits, branches and merges in folder projects. With your approval, use WinGet online to install Git or open the official Git download page in your browser.",
+      "repo": "https://github.com/Szy-Cathay/TheAssetEditor-Plugin-GitManager",
+      "repoId": 1508398967,
+      "releases": [
+        {
+          "version": "0.3.5",
+          "assetEditorVersion": "0.81.0",
+          "entryAssembly": "Editors.GitManager.dll",
+          "dependsOn": [],
+          "published": "2026-12-23",
+          "downloadUrl": "https://github.com/Szy-Cathay/TheAssetEditor-Plugin-GitManager/releases/download/v0.3.5/git-manager-0.3.5.zip",
+          "size": 162110,
+          "sha256": "6016e6fe401af4da2cdb05a662eb6616eb0792f967ecd33894ce9f9935ea7936",
+          "commit": "ae024ed6e7936ff84fbb58fa9818a0d4d5257b43"
+        }
+      ]
+    },
+    {
       "id": "hello",
       "name": "Hello Editor",
       "author": "TheAssetEditorGroup",
