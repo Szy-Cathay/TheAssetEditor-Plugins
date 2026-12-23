@@ -80,10 +80,23 @@
       "id": "blender-controls",
       "name": "BlenderControls",
       "author": "Szy-Cathay",
-      "description": "Blender-style viewport navigation and modeling for Kitbash.",
+      "description": "Blender-style navigation in all nine built-in 3D editors and modeling in Kitbash.",
       "repo": "https://github.com/Szy-Cathay/TheAssetEditor-Plugin-BlenderControls",
       "repoId": 1493691110,
       "releases": [
+        {
+          "version": "1.1.0",
+          "assetEditorVersion": "0.80.0",
+          "entryAssembly": "Editors.BlenderControls.dll",
+          "dependsOn": [
+            "kitbash"
+          ],
+          "published": "2026-12-23",
+          "downloadUrl": "https://github.com/Szy-Cathay/TheAssetEditor-Plugin-BlenderControls/releases/download/v1.1.0/blender-controls-1.1.0.zip",
+          "size": 77152,
+          "sha256": "c0f6d57a94090132e2dc5b488f4dd05e7eed82d7aadd2449c48703def7c3e8b7",
+          "commit": "348e1d58f7c45ed0b23a8dada0576e914e9c980f"
+        },
         {
           "version": "1.0.0",
           "assetEditorVersion": "0.80.0",
